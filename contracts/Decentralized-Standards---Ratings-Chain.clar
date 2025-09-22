@@ -57,6 +57,11 @@
     { vote: bool, stake: uint }
 )
 
+(define-map dao-members
+    { dao-id: uint, member: principal }
+    { active: bool }
+)
+
 (define-read-only (get-rating (rating-id uint))
     (map-get? ratings { rating-id: rating-id })
 )
@@ -75,6 +80,10 @@
 
 (define-read-only (get-dispute-vote (dispute-id uint) (voter principal))
     (map-get? dispute-votes { dispute-id: dispute-id, voter: voter })
+)
+
+(define-read-only (is-dao-member (dao-id uint) (member principal))
+    (is-some (map-get? dao-members { dao-id: dao-id, member: member }))
 )
 
 (define-public (create-rating-dao (name (string-ascii 64)) (category (string-ascii 64)))
@@ -101,7 +110,7 @@
             (get-entity-rating target)))
     )
         (asserts! (<= score u100) ERR-INVALID-RATING)
-        (asserts! (is-eq (get admin dao) tx-sender) ERR-NOT-AUTHORIZED)
+        (asserts! (or (is-eq (get admin dao) tx-sender) (is-dao-member dao-id tx-sender)) ERR-NOT-AUTHORIZED)
         
         (map-set ratings
             { rating-id: rating-id }
@@ -200,7 +209,7 @@
     )
         (asserts! (is-eq (get status dispute) "active") ERR-DISPUTE-EXPIRED)
         (asserts! (>= (- burn-block-height (get created-at dispute)) resolution-blocks) ERR-DISPUTE-EXPIRED)
-        
+
         (map-set disputes
             { dispute-id: dispute-id }
             (merge dispute {
@@ -208,7 +217,23 @@
                 resolved-at: (some burn-block-height)
             })
         )
-        
+
+        (ok true)
+    )
+)
+
+(define-public (add-dao-member (dao-id uint) (member principal))
+    (let ((dao (unwrap! (get-dao dao-id) ERR-NOT-FOUND)))
+        (asserts! (is-eq (get admin dao) tx-sender) ERR-NOT-AUTHORIZED)
+        (map-set dao-members { dao-id: dao-id, member: member } { active: true })
+        (ok true)
+    )
+)
+
+(define-public (remove-dao-member (dao-id uint) (member principal))
+    (let ((dao (unwrap! (get-dao dao-id) ERR-NOT-FOUND)))
+        (asserts! (is-eq (get admin dao) tx-sender) ERR-NOT-AUTHORIZED)
+        (map-delete dao-members { dao-id: dao-id, member: member })
         (ok true)
     )
 )
