@@ -237,3 +237,57 @@
         (ok true)
     )
 )
+
+(define-private (do-issue-rating (target principal) (score uint) (category (string-ascii 64)) (dao-id uint) (rating-id uint))
+    (let (
+        (dao (unwrap! (get-dao dao-id) ERR-INVALID-DAO))
+        (current-ratings (default-to { total-ratings: u0, avg-score: u0 }
+            (get-entity-rating target)))
+    )
+        (asserts! (<= score u100) ERR-INVALID-RATING)
+        (asserts! (or (is-eq (get admin dao) tx-sender) (is-dao-member dao-id tx-sender)) ERR-NOT-AUTHORIZED)
+
+        (map-set ratings
+            { rating-id: rating-id }
+            {
+                target: target,
+                score: score,
+                category: category,
+                issuer: tx-sender,
+                timestamp: burn-block-height,
+                dao-id: dao-id
+            }
+        )
+
+        (map-set entity-ratings
+            { target: target }
+            {
+                total-ratings: (+ (get total-ratings current-ratings) u1),
+                avg-score: (/ (+ (* (get avg-score current-ratings)
+                                  (get total-ratings current-ratings))
+                               score)
+                            (+ (get total-ratings current-ratings) u1))
+            }
+        )
+
+        (ok rating-id)
+    )
+)
+
+(define-public (batch-issue-ratings (ratings-list (list 10 { target: principal, score: uint, category: (string-ascii 64), dao-id: uint })))
+    (let ((ids (list)))
+        (asserts! (> (len ratings-list) u0) ERR-INVALID-RATING)
+        (let ((result (fold process-rating ratings-list ids)))
+            (ok result)
+        )
+    )
+)
+
+(define-private (process-rating (rating { target: principal, score: uint, category: (string-ascii 64), dao-id: uint }) (current-ids (list 10 uint)))
+    (let (
+        (new-id (unwrap-panic (do-issue-rating (get target rating) (get score rating) (get category rating) (get dao-id rating) (var-get next-rating-id))))
+    )
+        (var-set next-rating-id (+ (var-get next-rating-id) u1))
+        current-ids
+    )
+)
